@@ -1,0 +1,132 @@
+services:
+  exchange-server:
+    pull_policy: build
+    build:
+      context: src/exchange
+      dockerfile: Dockerfile
+    image: landscape-locust/exchange-server:latest
+    container_name: landscape-locust-exchange
+    ports:
+      - "9999:9999"
+    environment:
+      - LANDSCAPE_LOCUST_EXCHANGE_SERVER_PORT=${LANDSCAPE_LOCUST_EXCHANGE_SERVER_PORT:-9999}
+      - LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_HOST=${LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_HOST:-landscape-postgres}
+      - LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_NAME=${LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_NAME:-landscape-test-main}
+      - LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_USER=${LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_USER:-landscape}
+      - LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_PASSWORD=${LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_PASSWORD:-landscape}
+      - LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_PORT=${LANDSCAPE_LOCUST_EXCHANGE_SERVER_DB_PORT:-5432}
+    networks:
+      - landscape-locust-network
+    restart: unless-stopped
+
+  locust-ping-master:
+    pull_policy: build
+    build:
+      context: src/locustfiles
+      dockerfile: Dockerfile
+    image: landscape-locust:latest
+    container_name: locust-ping-master
+    ports:
+      - "8092:8089"
+    environment:
+      - LANDSCAPE_LOCUST_MODE=master
+      - LANDSCAPE_LOCUST_LOCUSTFILE=ping.py
+      - LANDSCAPE_LOCUST_HOST=${LANDSCAPE_LOCUST_HOST:-https://landscape-haproxy}
+    command: >
+      locust --master --locustfile ping.py --host ${LANDSCAPE_LOCUST_HOST:-https://landscape-haproxy} --headless --users ${LANDSCAPE_LOCUST_USERS:-100000} --spawn-rate ${LANDSCAPE_LOCUST_SPAWN_RATE:-250} --expect-workers ${LANDSCAPE_LOCUST_WORKERS:-2} --web-host 0.0.0.0
+    networks:
+      - landscape-locust-network
+    depends_on:
+      - exchange-server
+
+  locust-ping-worker:
+    image: landscape-locust:latest
+    pull_policy: build
+    environment:
+      - LANDSCAPE_LOCUST_MODE=worker
+      - LANDSCAPE_LOCUST_MASTER_NODE_HOST=locust-ping-master
+      - LANDSCAPE_LOCUST_LOCUSTFILE=ping.py
+    command: >
+      locust --worker --master-host locust-ping-master --locustfile ping.py
+    networks:
+      - landscape-locust-network
+    depends_on:
+      - locust-ping-master
+    deploy:
+      replicas: ${LANDSCAPE_LOCUST_WORKERS:-2}
+
+  locust-message-master:
+    image: landscape-locust:latest
+    container_name: locust-message-master
+    pull_policy: build
+    ports:
+      - "8090:8089"
+    environment:
+      - LANDSCAPE_LOCUST_MODE=master
+      - LANDSCAPE_LOCUST_LOCUSTFILE=message.py
+      - LANDSCAPE_LOCUST_HOST=${LANDSCAPE_LOCUST_HOST:-https://landscape-haproxy}
+    command: >
+      locust --master --locustfile message.py --host ${LANDSCAPE_LOCUST_HOST:-https://landscape-haproxy} --headless --users ${LANDSCAPE_LOCUST_USERS:-100000} --spawn-rate ${LANDSCAPE_LOCUST_SPAWN_RATE:-250} --expect-workers ${LANDSCAPE_LOCUST_WORKERS:-2} --web-host 0.0.0.0
+    networks:
+      - landscape-locust-network
+    depends_on:
+      - exchange-server
+
+  locust-message-worker:
+    image: landscape-locust:latest
+    pull_policy: build
+    environment:
+      - LANDSCAPE_LOCUST_MODE=worker
+      - LANDSCAPE_LOCUST_MASTER_NODE_HOST=locust-message-master
+      - LANDSCAPE_LOCUST_LOCUSTFILE=message.py
+    command: >
+      locust --worker --master-host locust-message-master --locustfile message.py
+    networks:
+      - landscape-locust-network
+    depends_on:
+      - locust-message-master
+    deploy:
+      replicas: ${LANDSCAPE_LOCUST_WORKERS:-2}
+
+  locust-api-master:
+    image: landscape-locust:latest
+    pull_policy: build
+    container_name: locust-api-master
+    ports:
+      - "8091:8089"
+    environment:
+      - LANDSCAPE_LOCUST_MODE=master
+      - LANDSCAPE_LOCUST_LOCUSTFILE=api.py
+      - LANDSCAPE_LOCUST_HOST=${LANDSCAPE_LOCUST_HOST:-https://landscape-haproxy}
+      - LANDSCAPE_LOCUST_EMAIL=${LANDSCAPE_LOCUST_EMAIL}
+      - LANDSCAPE_LOCUST_PASSWORD=${LANDSCAPE_LOCUST_PASSWORD}
+      - LANDSCAPE_LOCUST_ACCESS_KEY=${LANDSCAPE_LOCUST_ACCESS_KEY}
+      - LANDSCAPE_LOCUST_SECRET_KEY=${LANDSCAPE_LOCUST_SECRET_KEY}
+    command: >
+      locust --master --locustfile api.py --host ${LANDSCAPE_LOCUST_HOST:-https://landscape-haproxy} --headless --users ${LANDSCAPE_LOCUST_USERS:-100000} --spawn-rate ${LANDSCAPE_LOCUST_SPAWN_RATE:-250} --expect-workers ${LANDSCAPE_LOCUST_WORKERS:-2} --web-host 0.0.0.0
+    networks:
+      - landscape-locust-network
+
+  locust-api-worker:
+    image: landscape-locust:latest
+    pull_policy: build
+    environment:
+      - LANDSCAPE_LOCUST_MODE=worker
+      - LANDSCAPE_LOCUST_MASTER_NODE_HOST=locust-api-master
+      - LANDSCAPE_LOCUST_LOCUSTFILE=api.py
+      - LANDSCAPE_LOCUST_EMAIL=${LANDSCAPE_LOCUST_EMAIL}
+      - LANDSCAPE_LOCUST_PASSWORD=${LANDSCAPE_LOCUST_PASSWORD}
+      - LANDSCAPE_LOCUST_ACCESS_KEY=${LANDSCAPE_LOCUST_ACCESS_KEY}
+      - LANDSCAPE_LOCUST_SECRET_KEY=${LANDSCAPE_LOCUST_SECRET_KEY}
+    command: >
+      locust --worker --master-host locust-api-master --locustfile api.py
+    networks:
+      - landscape-locust-network
+    depends_on:
+      - locust-api-master
+    deploy:
+      replicas: ${LANDSCAPE_LOCUST_WORKERS:-2}
+
+networks:
+  landscape-locust-network:
+    driver: bridge
